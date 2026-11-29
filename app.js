@@ -438,10 +438,55 @@
       drawCover();
     }).catch(function () { $('#f-cerr').hidden = false; });
   }
+
+  /* автообложка: Wikipedia (без ключей, CORS открыт) */
+  var coverTry = 0;
+  function normT(s) { return String(s).toLowerCase().replace(/\([^)]*\)/g, ' ').replace(/[^a-z0-9а-яё]+/g, ' ').trim(); }
+  function wikiFind(title) {
+    var cyr = /[а-яё]/i.test(title), langs = cyr ? ['ru', 'en'] : ['en'], q = normT(title);
+    function one(i) {
+      if (i >= langs.length) return Promise.resolve(null);
+      var l = langs[i], suffix = l === 'ru' ? ' игра' : ' video game';
+      var u = 'https://' + l + '.wikipedia.org/w/api.php?action=query&generator=search&gsrlimit=6&prop=pageimages&piprop=thumbnail&pithumbsize=450&format=json&origin=*&gsrsearch=' + encodeURIComponent(title + suffix);
+      return fetch(u).then(function (r) { return r.json(); }).then(function (j) {
+        var p = j && j.query && j.query.pages ? Object.keys(j.query.pages).map(function (k) { return j.query.pages[k]; }) : [];
+        p.sort(function (a, b) { return a.index - b.index; });
+        for (var n = 0; n < p.length; n++) {
+          var t = normT(p[n].title);
+          if (p[n].thumbnail && q && (t === q || t.indexOf(q + ' ') === 0 || q.indexOf(t + ' ') === 0)) return p[n].thumbnail.source;
+        }
+        return one(i + 1);
+      }).catch(function () { return one(i + 1); });
+    }
+    return one(0);
+  }
+  function autoCover(force) {
+    if (!draft || !navigator.onLine) return;
+    var title = $('#f-title').value.trim();
+    if (title.length < 2) return;
+    if (!force && (draft.cover || draft.cover_path)) return;
+    var my = ++coverTry, did = draft.id, st = $('#f-cauto');
+    st.hidden = false; st.textContent = 'Ищу обложку…';
+    wikiFind(title).then(function (src) {
+      if (!src) throw new Error('none');
+      return fetch(src).then(function (r) { if (!r.ok) throw new Error('http'); return r.blob(); });
+    }).then(function (b) {
+      if (my !== coverTry || !draft || draft.id !== did) return;
+      var f = new File([b], 'cover.jpg', { type: b.type || 'image/jpeg' });
+      return readCover(f).then(function (jb) {
+        if (my !== coverTry || !draft) return;
+        if (draft.coverBlobUrl) URL.revokeObjectURL(draft.coverBlobUrl);
+        draft.coverBlob = jb; draft.coverBlobUrl = URL.createObjectURL(jb);
+        draft.cover = draft.coverBlobUrl; draft.coverRemove = false;
+        drawCover(); st.textContent = 'Обложка найдена. Не подошла — замени или убери.';
+      });
+    }).catch(function () { if (my === coverTry) st.textContent = 'Обложка не найдена, загрузи свою.'; });
+  }
   function resetDelete() { armedDelete = false; var b = $('#f-del'); b.classList.remove('armed'); b.textContent = 'Удалить'; }
   function openModal(id) {
     opener = document.activeElement;
     var g = id ? games.find(function (x) { return x.id === id; }) : null;
+    coverTry++; var _ca = $('#f-cauto'); if (_ca) _ca.hidden = true;
     draft = g ? Object.assign({}, g) : { id: uuid(), title: '', platform: '', genre: '', status: 'queue', progress: 0, hours: 0, rating: 0, notes: '', cover: '', cover_path: null };
     $('#m-title').textContent = g ? 'Изменить игру' : 'Новая игра';
     $('#f-title').value = draft.title;
@@ -743,6 +788,8 @@
       if (f && /^image\//.test(f.type)) { e.preventDefault(); setCover(f); }
     });
     $('#f-progress').addEventListener('input', function (e) { $('#f-pv').textContent = e.target.value + '%'; });
+    $('#f-title').addEventListener('change', function () { autoCover(false); });
+    $('#f-cfind').addEventListener('click', function () { autoCover(true); });
     $('#f-del').addEventListener('click', function () {
       var b = $('#f-del');
       if (!armedDelete) { armedDelete = true; b.classList.add('armed'); b.textContent = 'Точно удалить?'; return; }
@@ -792,6 +839,7 @@
   var LEAF = ['XXXXXX.', 'X....XX', 'X.XXX.X', 'X.....X', 'X.XXX.X', 'X.....X', 'X.XX..X', 'XXXXXXX'];
   var coopMap = {};
   var RELEASES = [
+    ['Beta v3.6', ['Обложка подтягивается сама: введи название игры и она найдётся (Wikipedia). Кнопка «Найти» повторяет поиск']],
     ['Beta v3.5', ['Оценка с половинками звёзд: 0.5, 1.5, 2.5 и так далее', 'Режим «Полка» пока скрыт']],
     ['Beta v3.4', ['Змейка убрана', 'Полка: выбор картриджа показывает игру на экране автомата', 'Изменить и удалить игру можно прямо на экране автомата']],
     ['Beta v3.3', ['Демо-режим: экран сам листает игры, если ничего не трогать', 'Змейка на экране автомата: рекорд даёт бонус XP', 'Расцветки корпуса по уровню: КЛАССИКА, КОСМО, РЕТРО, ЗОЛОТО (кнопка «КРАСКА»)', 'Перетаскивание картриджей на полке, сортировка «Мой порядок»']],
@@ -1162,7 +1210,7 @@
   }
 
   /* ---------- Beta v2.0: ники, друзья, достижения ---------- */
-  var VERSION = 'Beta v3.5';
+  var VERSION = 'Beta v3.6';
   var NICK_RE = /^[A-Za-z0-9_А-Яа-яЁё]{3,20}$/;
   var me = { nick: '', share: true, avatar: 0, bio: '', fav: '' };
   var rel = { friends: [], incoming: [], outgoing: [] };

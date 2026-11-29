@@ -199,10 +199,12 @@
           <div class="cp-side">
             <div class="cp-btns">
               <button class="btn" id="f-pick" type="button">Выбрать файл</button>
+              <button class="btn" id="f-cfind" type="button">Найти</button>
               <button class="btn danger" id="f-cdel" type="button" hidden>Убрать</button>
             </div>
             <input id="f-file" type="file" accept="image/*" hidden>
             <p class="hint">JPG, PNG или WebP. Можно перетащить файл на рамку или вставить картинку из буфера. Обложка обрезается до формата 3:4 и сжимается.</p>
+            <p class="hint" id="f-cauto" hidden></p>
             <p class="err" id="f-cerr" hidden>Не удалось прочитать картинку. Попробуй другой файл.</p>
           </div>
         </div>
